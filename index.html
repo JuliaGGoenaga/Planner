@@ -494,6 +494,16 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .mn-view a{color:var(--accent);text-decoration:underline;word-break:break-all}
 .mn-view u{text-decoration:underline}.mn-view s,.mn-view strike{text-decoration:line-through}
 .mn-editor[data-ph]:empty:before{content:attr(data-ph);color:var(--text3);pointer-events:none}
+.mn-editor blockquote,.mn-view blockquote{border-left:3px solid var(--accent);margin:5px 0;padding:2px 0 2px 10px;color:var(--text2);font-style:italic}
+.mn-editor code,.mn-view code{background:var(--border2);border-radius:4px;padding:0 4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+.mn-editor hr,.mn-view hr{border:none;border-top:1px solid var(--border2);margin:9px 0}
+.mn-editor a,.mn-view a{color:var(--accent);text-decoration:underline;word-break:break-all}
+.mn-chk{display:flex;align-items:flex-start;gap:7px;margin:2px 0}
+.mn-chk-box{flex-shrink:0;width:15px;height:15px;border:1.5px solid var(--border2);border-radius:4px;cursor:pointer;margin-top:2px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1;color:#fff;user-select:none}
+.mn-chk.done>.mn-chk-box{background:var(--accent);border-color:var(--accent)}
+.mn-chk.done>.mn-chk-box:after{content:'\2713'}
+.mn-chk.done>.mn-chk-t{text-decoration:line-through;color:var(--text3)}
+.mn-chk-t{flex:1;min-width:0}
 .mn-badge{display:inline-flex;align-items:center;gap:3px;background:var(--blue-l);color:var(--blue);border-radius:10px;padding:1px 7px;font-size:9px;font-weight:600;margin:1px 2px 1px 0}
 .mn-ev-noted{position:absolute;bottom:2px;right:3px;font-size:8px;color:var(--blue);opacity:.8}
 
@@ -2904,7 +2914,7 @@ function buildM(){
     <div class="ff"><label>Título <span style="font-size:10px;color:var(--text3);font-weight:400">(opcional)</span></label><input id="m-t" placeholder="Título de la nota…"/></div>
     <div class="ff"><label>Contenido</label>
       ${_mnToolbar()}
-      <div class="mn-editor" id="m-body" contenteditable="true" spellcheck="true" data-ph="Escribe aquí…" style="min-height:56vh;max-height:74vh"></div>
+      <div class="mn-editor" id="m-body" contenteditable="true" spellcheck="true" data-ph="Escribe aquí…" style="min-height:56vh;max-height:74vh" onclick="mnToggleCheck(event)"></div>
     </div>
     <div class="ff"><label>Categoría o proyecto</label>
       <select id="m-ncat">
@@ -2916,7 +2926,7 @@ function buildM(){
   }
   else if(type==='noteview'){
     const n=D.notes.find(x=>x.id===S.editId);
-    b=n?`<div id="note-view" class="mn-view">${n.body||'<span style="color:var(--text3)">(nota vacía)</span>'}</div>`:'';
+    b=n?`<div id="note-view" class="mn-view" onclick="mnToggleCheck(event)">${n.body||'<span style="color:var(--text3)">(nota vacía)</span>'}</div>`:'';
   }
   else if(type==='plan')b=`
     <div class="ff"><label>Nombre del plan</label><input id="m-t" placeholder="Ej. Viaje a París, Sprint de diseño…"/></div>
@@ -3618,7 +3628,38 @@ function mnBlock(tag){
   const cur=(document.queryCommandValue('formatBlock')||'').toLowerCase();
   document.execCommand('formatBlock',false,cur===tag?'<div>':'<'+tag+'>');
 }
+function mnLink(){
+  const sel=window.getSelection();
+  const hadSel=!!(sel&&sel.rangeCount&&!sel.getRangeAt(0).collapsed);
+  const url=prompt('Pega o escribe la URL del enlace:','https://');
+  if(url===null)return;
+  const u=url.trim();
+  if(!u){document.execCommand('unlink');return;}
+  const href=/^(https?:|mailto:)/i.test(u)?u:'https://'+u;
+  if(hadSel)document.execCommand('createLink',false,href);
+  else document.execCommand('insertHTML',false,`<a href="${href.replace(/"/g,'%22')}">${href.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</a>&nbsp;`);
+}
+function mnCode(){
+  const sel=window.getSelection();if(!sel||!sel.rangeCount)return;
+  const r=sel.getRangeAt(0);
+  let anc=r.commonAncestorContainer;if(anc.nodeType===3)anc=anc.parentNode;
+  const inCode=anc.closest?anc.closest('code'):null;
+  if(inCode){const par=inCode.parentNode;while(inCode.firstChild)par.insertBefore(inCode.firstChild,inCode);par.removeChild(inCode);par.normalize&&par.normalize();return;}
+  if(r.collapsed)return;
+  const code=document.createElement('code');
+  try{code.appendChild(r.extractContents());r.insertNode(code);sel.removeAllRanges();const nr=document.createRange();nr.selectNodeContents(code);sel.addRange(nr);}catch(e){}
+}
+function mnChecklist(){document.execCommand('insertHTML',false,'<div class="mn-chk"><span class="mn-chk-box" contenteditable="false"></span><span class="mn-chk-t">​</span></div>');}
+function mnToggleCheck(e){
+  const box=e.target.closest&&e.target.closest('.mn-chk-box');if(!box)return;
+  const item=box.closest('.mn-chk');if(!item)return;
+  item.classList.toggle('done');
+  const view=box.closest('#note-view');
+  if(view){const n=D.notes.find(x=>x.id===S.editId);if(n){n.body=view.innerHTML;n.updatedAt=new Date().toISOString();sched();}}
+}
 function _mnToolbar(){
+  const hb=(c,t)=>`<button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnCmd('hiliteColor','${c}')" title="${t}" style="background:${c};padding:0"><span style="font-weight:800;font-size:10px">H</span></button>`;
+  const fb=(c,t)=>`<button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnCmd('foreColor','${c}')" title="${t}"><span style="color:${c};font-weight:800">A</span></button>`;
   return`<div class="mn-toolbar">
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('bold')" title="Negrita"><b>B</b></button>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('italic')" title="Cursiva"><em>I</em></button>
@@ -3627,12 +3668,21 @@ function _mnToolbar(){
     <span class="mn-tb-sep"></span>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h2')" title="Título"><b style="font-size:14px">T</b></button>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h3')" title="Subtítulo"><b style="font-size:11px">t</b></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('blockquote')" title="Cita"><i class="ti ti-quote" style="font-size:13px"></i></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnCode()" title="Código"><i class="ti ti-code" style="font-size:13px"></i></button>
+    <span class="mn-tb-sep"></span>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('insertUnorderedList')" title="Lista con viñetas"><i class="ti ti-list" style="font-size:13px"></i></button>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('insertOrderedList')" title="Lista numerada"><i class="ti ti-list-numbers" style="font-size:13px"></i></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnChecklist()" title="Lista de tareas"><i class="ti ti-checkbox" style="font-size:13px"></i></button>
     <span class="mn-tb-sep"></span>
-    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnCmd('hiliteColor','#FDE68A')" title="Resaltar"><i class="ti ti-highlight" style="font-size:13px"></i></button>
-    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnCmd('foreColor','#534AB7')" title="Color de texto"><span style="color:#534AB7;font-weight:800">A</span></button>
-    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('removeFormat')" title="Quitar formato"><i class="ti ti-clear-formatting" style="font-size:13px"></i></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnLink()" title="Insertar enlace"><i class="ti ti-link" style="font-size:13px"></i></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('unlink')" title="Quitar enlace"><i class="ti ti-unlink" style="font-size:13px"></i></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('insertHorizontalRule')" title="Separador"><i class="ti ti-separator-horizontal" style="font-size:13px"></i></button>
+    <span class="mn-tb-sep"></span>
+    ${hb('#FDE68A','Resaltar amarillo')}${hb('#BBF7D0','Resaltar verde')}${hb('#FBCFE8','Resaltar rosa')}
+    ${fb('#534AB7','Texto morado')}${fb('#DC2626','Texto rojo')}${fb('#059669','Texto verde')}
+    <span class="mn-tb-sep"></span>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('removeFormat');document.execCommand('unlink')" title="Quitar formato"><i class="ti ti-clear-formatting" style="font-size:13px"></i></button>
   </div>`;
 }
 function openNoteView(id){S.mType='noteview';S.editId=id;S.mDay=null;buildM();}
@@ -3677,12 +3727,12 @@ function openMeetingNotes(evId){
     <div class="ff">
       <label>Notas</label>
       ${_mnToolbar()}
-      <div class="mn-editor" id="mn-notes" contenteditable="true" spellcheck="true">${existing?existing.notes:''}</div>
+      <div class="mn-editor" id="mn-notes" contenteditable="true" spellcheck="true" onclick="mnToggleCheck(event)">${existing?existing.notes:''}</div>
     </div>
     <div class="ff" style="margin-top:2px">
       <label style="display:flex;align-items:center;gap:5px"><i class="ti ti-arrow-right" style="font-size:11px;color:var(--accent)"></i>Pr\u00f3ximos pasos</label>
       ${_mnToolbar()}
-      <div class="mn-editor" id="mn-next" contenteditable="true" spellcheck="true">${existing?existing.nextSteps:''}</div>
+      <div class="mn-editor" id="mn-next" contenteditable="true" spellcheck="true" onclick="mnToggleCheck(event)">${existing?existing.nextSteps:''}</div>
     </div>`;
   document.getElementById('mo').classList.add('open');
 }
