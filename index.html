@@ -3651,6 +3651,9 @@ function mnCode(){
 }
 function mnChecklist(){document.execCommand('insertHTML',false,'<div class="mn-chk"><span class="mn-chk-box" contenteditable="false"></span><span class="mn-chk-t">​</span></div>');}
 function mnToggleCheck(e){
+  // In the editor a plain click edits; Ctrl/Cmd+click opens the link in a new tab
+  const a=e.target.closest&&e.target.closest('a');
+  if(a&&a.closest('.mn-editor')&&(e.metaKey||e.ctrlKey)){e.preventDefault();if(a.href)window.open(a.href,'_blank','noopener');return;}
   const box=e.target.closest&&e.target.closest('.mn-chk-box');if(!box)return;
   const item=box.closest('.mn-chk');if(!item)return;
   item.classList.toggle('done');
