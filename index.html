@@ -2914,7 +2914,7 @@ function buildM(){
     <div class="ff"><label>Título <span style="font-size:10px;color:var(--text3);font-weight:400">(opcional)</span></label><input id="m-t" placeholder="Título de la nota…"/></div>
     <div class="ff"><label>Contenido</label>
       ${_mnToolbar()}
-      <div class="mn-editor" id="m-body" contenteditable="true" spellcheck="true" data-ph="Escribe aquí…" style="min-height:56vh;max-height:74vh" onclick="mnToggleCheck(event)"></div>
+      <div class="mn-editor" id="m-body" contenteditable="true" spellcheck="true" data-ph="Escribe aquí…" style="min-height:56vh;max-height:74vh" onclick="mnToggleCheck(event)" onkeydown="mnAutoList(event)"></div>
     </div>
     <div class="ff"><label>Categoría o proyecto</label>
       <select id="m-ncat">
@@ -3650,6 +3650,28 @@ function mnCode(){
   try{code.appendChild(r.extractContents());r.insertNode(code);sel.removeAllRanges();const nr=document.createRange();nr.selectNodeContents(code);sel.addRange(nr);}catch(e){}
 }
 function mnChecklist(){document.execCommand('insertHTML',false,'<div class="mn-chk"><span class="mn-chk-box" contenteditable="false"></span><span class="mn-chk-t">​</span></div>');}
+// Markdown-style shortcut: typing "- ", "* ", "1. " or "[] " at the start of a line turns it into a list
+function mnAutoList(e){
+  if(e.key!==' '||e.ctrlKey||e.metaKey||e.altKey)return;
+  const ed=e.currentTarget;
+  const sel=window.getSelection();if(!sel||!sel.rangeCount)return;
+  const r=sel.getRangeAt(0);if(!r.collapsed)return;
+  const n=r.startContainer;if(n.nodeType!==3)return;
+  const before=n.nodeValue.slice(0,r.startOffset);
+  if(!/^(-|\*|1\.|\[\]|\[ \])$/.test(before))return;
+  // Confirm the marker is the only thing on this line (caret at line start)
+  let block=n.parentNode;
+  while(block&&block!==ed&&getComputedStyle(block).display==='inline')block=block.parentNode;
+  if(!block)return;
+  const br=document.createRange();br.setStart(block,0);br.setEnd(n,r.startOffset);
+  if(br.toString()!==before)return;
+  e.preventDefault();
+  const del=document.createRange();del.setStart(n,0);del.setEnd(n,r.startOffset);del.deleteContents();
+  sel.removeAllRanges();const c=document.createRange();c.setStart(n,0);c.collapse(true);sel.addRange(c);
+  if(before==='1.')document.execCommand('insertOrderedList');
+  else if(before==='[]'||before==='[ ]')mnChecklist();
+  else document.execCommand('insertUnorderedList');
+}
 function mnToggleCheck(e){
   // In the editor a plain click edits; Ctrl/Cmd+click opens the link in a new tab
   const a=e.target.closest&&e.target.closest('a');
@@ -3730,12 +3752,12 @@ function openMeetingNotes(evId){
     <div class="ff">
       <label>Notas</label>
       ${_mnToolbar()}
-      <div class="mn-editor" id="mn-notes" contenteditable="true" spellcheck="true" onclick="mnToggleCheck(event)">${existing?existing.notes:''}</div>
+      <div class="mn-editor" id="mn-notes" contenteditable="true" spellcheck="true" onclick="mnToggleCheck(event)" onkeydown="mnAutoList(event)">${existing?existing.notes:''}</div>
     </div>
     <div class="ff" style="margin-top:2px">
       <label style="display:flex;align-items:center;gap:5px"><i class="ti ti-arrow-right" style="font-size:11px;color:var(--accent)"></i>Pr\u00f3ximos pasos</label>
       ${_mnToolbar()}
-      <div class="mn-editor" id="mn-next" contenteditable="true" spellcheck="true" onclick="mnToggleCheck(event)">${existing?existing.nextSteps:''}</div>
+      <div class="mn-editor" id="mn-next" contenteditable="true" spellcheck="true" onclick="mnToggleCheck(event)" onkeydown="mnAutoList(event)">${existing?existing.nextSteps:''}</div>
     </div>`;
   document.getElementById('mo').classList.add('open');
 }
