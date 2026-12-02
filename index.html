@@ -290,6 +290,8 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .step-row .step-txt{flex:1;min-width:0}
 .step-row input[type=checkbox]{width:auto;margin:0;flex-shrink:0}
 .steps-details>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--text2);user-select:none;padding:2px 0}
+.t-desc-input{width:100%;resize:vertical;font-family:inherit;font-size:13px;line-height:1.4;margin-top:6px}
+.tstep-desc{font-size:11px;color:var(--text2);line-height:1.4;white-space:pre-wrap;margin-bottom:4px}
 .todos-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;align-items:start}
 .todos-future{grid-column:1;grid-row:1}
 .todos-past{grid-column:1;grid-row:2}
@@ -1629,16 +1631,27 @@ function taskMeta2(t){
 function overdueStyle(t){return isOverdue(t)?'color:#E24B4A':'';}
 // ── Subtareas / pasos ──
 function _attrEsc(s){return aiEsc(String(s)).replace(/"/g,'&quot;');}
-// Badge (hover tooltip) + collapsible checklist shown under a task in the To-dos lists
+// Plain-text tooltip combining the description and the steps
+function _taskTip(t){
+  const parts=[];const desc=(t.desc||'').trim();const steps=t.steps||[];
+  if(desc)parts.push(desc);
+  if(steps.length)parts.push(steps.map(s=>(s.done?'☑ ':'☐ ')+s.text).join('\n'));
+  return parts.join('\n\n');
+}
+// Badge (hover tooltip) + collapsible description/checklist shown under a task in the To-dos lists
 function taskStepsHTML(t){
   const steps=t.steps||[];
-  if(!steps.length)return'';
+  const desc=(t.desc||'').trim();
+  if(!steps.length&&!desc)return'';
   const doneN=steps.filter(s=>s.done).length;
-  const tip=steps.map(s=>(s.done?'☑ ':'☐ ')+s.text).map(_attrEsc).join('&#10;');
+  const tip=_attrEsc(_taskTip(t)).replace(/\n/g,'&#10;');
+  const icon=steps.length?'ti-list-check':'ti-file-text';
+  const label=steps.length?`${doneN}/${steps.length}`:'Detalle';
+  const descHtml=desc?`<div class="tstep-desc">${aiEsc(desc).replace(/\n/g,'<br>')}</div>`:'';
   const rows=steps.map((s,i)=>`<label class="tstep" onclick="event.stopPropagation()"><input type="checkbox" ${s.done?'checked':''} onclick="toggleTaskStep(${t.id},${i})"><span${s.done?' style="text-decoration:line-through;color:var(--text3)"':''}>${aiEsc(s.text)}</span></label>`).join('');
   return`<div class="tsteps" id="tsteps-${t.id}">
-    <span class="tsteps-badge" title="${tip}" onclick="event.stopPropagation();toggleTaskSteps(${t.id})"><i class="ti ti-list-check" style="font-size:10px"></i> <span class="tsteps-n">${doneN}/${steps.length}</span> <i class="ti ti-chevron-down tsteps-caret" style="font-size:10px"></i></span>
-    <div class="tsteps-list">${rows}</div>
+    <span class="tsteps-badge" title="${tip}" onclick="event.stopPropagation();toggleTaskSteps(${t.id})"><i class="ti ${icon}" style="font-size:10px"></i> <span class="tsteps-n">${label}</span> <i class="ti ti-chevron-down tsteps-caret" style="font-size:10px"></i></span>
+    <div class="tsteps-list">${descHtml}${rows}</div>
   </div>`;
 }
 function toggleTaskSteps(id){const el=document.getElementById('tsteps-'+id);if(el)el.classList.toggle('open');}
@@ -1648,7 +1661,7 @@ function toggleTaskStep(id,i){
   const cont=document.getElementById('tsteps-'+id);if(!cont)return;
   const doneN=t.steps.filter(s=>s.done).length;
   const nEl=cont.querySelector('.tsteps-n');if(nEl)nEl.textContent=`${doneN}/${t.steps.length}`;
-  const badge=cont.querySelector('.tsteps-badge');if(badge)badge.title=t.steps.map(s=>(s.done?'☑ ':'☐ ')+s.text).join('\n');
+  const badge=cont.querySelector('.tsteps-badge');if(badge)badge.title=_taskTip(t);
   const lbl=cont.querySelectorAll('.tstep')[i];if(lbl){const sp=lbl.querySelector('span');sp.style.textDecoration=t.steps[i].done?'line-through':'';sp.style.color=t.steps[i].done?'var(--text3)':'';}
 }
 // Modal editor rows for a task's steps
@@ -2815,7 +2828,9 @@ function openEdit(type,id){
     const mdue=document.getElementById('m-due');if(mdue)mdue.value=t.dueDate||'';
     const mp=document.getElementById('m-proj');if(mp)mp.value=t.projectId||'';
     const md=document.getElementById('m-dur');if(md)md.value=t.duration||'';
-    if(t.steps&&t.steps.length){(t.steps).forEach(s=>addStepRow(s.text,s.done));const det=document.querySelector('.steps-details');if(det)det.open=true;}
+    const mtd=document.getElementById('m-tdesc');if(mtd)mtd.value=t.desc||'';
+    if(t.steps&&t.steps.length)t.steps.forEach(s=>addStepRow(s.text,s.done));
+    if((t.steps&&t.steps.length)||(t.desc&&t.desc.trim())){const det=document.querySelector('.steps-details');if(det)det.open=true;}
   }else if(type==='event'){
     const e=D.events.find(e=>e.id===id);if(!e)return;
     document.getElementById('m-t').value=e.title;
@@ -2866,8 +2881,9 @@ function buildM(){
     <div class="ff"><label>Due date <span style="font-size:10px;color:var(--text3);font-weight:400">(opcional — fecha límite)</span></label><input id="m-due" type="date"/></div>
     <div class="ff"><label>Proyecto (opcional)</label><select id="m-proj">${projOpts}</select></div>
     <div class="ff"><label>Día <span style="font-size:10px;color:var(--text3);font-weight:400">(opcional — puedes arrastrarla al día después)</span></label><input id="m-d" type="date" value="${day}"/></div>
-    <div class="ff"><details class="steps-details"><summary>Pasos / subtareas <span style="font-size:10px;color:var(--text3);font-weight:400">(opcional)</span></summary>
-      <div id="m-steps"></div>
+    <div class="ff"><details class="steps-details"><summary>Descripción y pasos <span style="font-size:10px;color:var(--text3);font-weight:400">(opcional)</span></summary>
+      <textarea id="m-tdesc" class="t-desc-input" rows="3" placeholder="Descripción de la tarea (texto libre)…"></textarea>
+      <div id="m-steps" style="margin-top:8px"></div>
       <button type="button" class="btn btn-sm" onclick="addStepRow()" style="margin-top:6px"><i class="ti ti-plus"></i> Añadir paso</button>
     </details></div>`;
   else if(type==='event')b=`
@@ -3094,7 +3110,7 @@ function todoFromForm(id){
   const tt=gv('m-ttype');
   const est=parseFloat(gv('m-est'))||0;
   const due=gv('m-due')||null;
-  return{id,title:t,date,urgency:gv('m-u'),done:false,ttype:tt||undefined,estimateH:est||undefined,dueDate:due||undefined,steps:collectSteps(),...(pid?{projectId:pid}:{})};
+  return{id,title:t,date,urgency:gv('m-u'),done:false,ttype:tt||undefined,estimateH:est||undefined,dueDate:due||undefined,desc:gv('m-tdesc').trim()||undefined,steps:collectSteps(),...(pid?{projectId:pid}:{})};
 }
 function saveM(){
   const type=S.mType,eid=S.editId;
@@ -3122,7 +3138,7 @@ function saveM(){
     if(type==='todo'){
       const t=D.todos.find(t=>t.id===eid);if(!t)return;
       const u=todoFromForm(eid);if(!u)return;
-      Object.assign(t,{title:u.title,date:u.date,urgency:u.urgency,duration:u.duration,projectId:u.projectId,ttype:u.ttype,estimateH:u.estimateH,dueDate:u.dueDate,steps:u.steps,updatedAt:new Date().toISOString()});
+      Object.assign(t,{title:u.title,date:u.date,urgency:u.urgency,duration:u.duration,projectId:u.projectId,ttype:u.ttype,estimateH:u.estimateH,dueDate:u.dueDate,desc:u.desc,steps:u.steps,updatedAt:new Date().toISOString()});
     }else if(type==='event'){
       const e=D.events.find(e=>e.id===eid);if(!e)return;
       const t=gv('m-t').trim();if(!t)return;
