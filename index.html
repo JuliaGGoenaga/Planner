@@ -953,7 +953,11 @@ html.dark .cpick{box-shadow:0 0 0 1px rgba(255,255,255,0.2)}
                 </div>
                 <div class="sf">
                   <label>Modelo <span style="font-weight:400;color:var(--text3)">(opcional — deja vacío para el predeterminado)</span></label>
-                  <input type="text" id="s-ai-model" placeholder="llama-3.3-70b-versatile"/>
+                  <input type="text" id="s-ai-model" list="s-ai-models-dl" placeholder="llama-3.1-8b-instant"/>
+                  <datalist id="s-ai-models-dl"></datalist>
+                  <select id="s-ai-model-sel" style="display:none;margin-top:6px;width:100%" onchange="if(this.value)document.getElementById('s-ai-model').value=this.value"></select>
+                  <div style="margin-top:6px"><button class="btn btn-sm" type="button" onclick="loadAIModels()"><i class="ti ti-refresh"></i> Cargar modelos disponibles</button></div>
+                  <div class="snote" id="ai-models-note">Si el asistente dice que el modelo «no existe», pulsa este botón y elige uno de la lista.</div>
                 </div>
                 <div class="bg">
                   <button class="btn btn-p" onclick="saveAICfg()"><i class="ti ti-check"></i> Guardar</button>
@@ -1094,6 +1098,7 @@ let saveTimer=null;
 // ── STORAGE ────────────────────────────────────────────────────────────────
 function ls(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lss(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+const AI_DEFAULT_MODEL='llama-3.1-8b-instant';
 
 // ── SYNC STATUS ────────────────────────────────────────────────────────────
 function setSS(cls,txt){
@@ -3985,7 +3990,32 @@ function updateAIFab(){
   const hasKey=!!ls('ai_key');
   fab.classList.toggle('hidden',!hasKey);
   const lbl=document.getElementById('ai-ph-model');
-  if(lbl)lbl.textContent=ls('ai_model')||'llama-3.3-70b-versatile';
+  if(lbl)lbl.textContent=ls('ai_model')||AI_DEFAULT_MODEL;
+}
+// Fetch the list of models the user's key can actually use (handles Groq renaming/retiring models)
+async function loadAIModels(){
+  const note=document.getElementById('ai-models-note');
+  const setNote=(t,c)=>{if(note){note.textContent=t;note.style.color=c||'';}};
+  const typed=document.getElementById('s-ai-key').value.trim();
+  const key=(typed&&!typed.startsWith('●'))?typed:ls('ai_key');
+  if(!key){setNote('Primero pega tu clave API arriba (y pulsa Guardar).','var(--red)');return;}
+  const epRaw=document.getElementById('s-ai-endpoint').value.trim()||ls('ai_endpoint')||'https://api.groq.com/openai/v1/chat/completions';
+  const base=epRaw.replace(/\/chat\/completions\/?$/,'').replace(/\/+$/,'');
+  setNote('Cargando modelos…');
+  try{
+    const res=await fetch(base+'/models',{headers:{'Authorization':`Bearer ${key}`}});
+    if(!res.ok){const ed=await res.json().catch(()=>({}));throw new Error(ed.error?.message||`Error ${res.status}`);}
+    const data=await res.json();
+    let ids=(data.data||data.models||[]).map(m=>m.id||m.name).filter(Boolean);
+    if(!ids.length){setNote('La cuenta no devolvió modelos.','var(--red)');return;}
+    const nonChat=/(whisper|tts|guard|embed|moderation|ocr|vision-only)/i;
+    ids.sort((a,b)=>{const ab=nonChat.test(a),bb=nonChat.test(b);if(ab!==bb)return ab?1:-1;return a.localeCompare(b);});
+    const cur=ls('ai_model')||'';
+    const dl=document.getElementById('s-ai-models-dl');if(dl)dl.innerHTML=ids.map(id=>`<option value="${id}"></option>`).join('');
+    const sel=document.getElementById('s-ai-model-sel');
+    if(sel){sel.innerHTML='<option value="">— Elige un modelo —</option>'+ids.map(id=>`<option value="${id}"${id===cur?' selected':''}>${id}</option>`).join('');sel.style.display='';}
+    setNote(`✓ ${ids.length} modelos disponibles. Elige uno en el desplegable y pulsa Guardar.`,'var(--green)');
+  }catch(err){setNote('No se pudieron cargar: '+err.message,'var(--red)');}
 }
 function toggleAIChat(){
   const panel=document.getElementById('ai-panel');if(!panel)return;
@@ -4033,7 +4063,7 @@ async function sendAIMsg(){
   if(sendBtn)sendBtn.disabled=true;
   try{
     const endpoint=ls('ai_endpoint')||'https://api.groq.com/openai/v1/chat/completions';
-    const model=ls('ai_model')||'llama-3.3-70b-versatile';
+    const model=ls('ai_model')||AI_DEFAULT_MODEL;
     const res=await fetch(endpoint,{
       method:'POST',
       headers:{'Authorization':`Bearer ${key}`,'Content-Type':'application/json'},
@@ -4044,7 +4074,10 @@ async function sendAIMsg(){
     const reply=data.choices?.[0]?.message?.content||'(sin respuesta)';
     _aiHistory.push({role:'assistant',content:aiMarkdown(reply)});
   }catch(err){
-    _aiHistory.push({role:'err',content:`⚠️ ${aiEsc(err.message)}`});
+    let content=`⚠️ ${aiEsc(err.message)}`;
+    if(/model/i.test(err.message)&&/(exist|decommission|not found|access|deprecat)/i.test(err.message))
+      content+=`<div style="font-size:11px;margin-top:4px;opacity:.9">Ese modelo ya no está disponible. Ve a <b>Setup → Asistente IA</b>, pulsa <b>Cargar modelos disponibles</b> y elige uno de la lista.</div>`;
+    _aiHistory.push({role:'err',content});
   }finally{
     const t=document.getElementById('ai-typing');if(t)t.remove();
     if(sendBtn)sendBtn.disabled=false;
