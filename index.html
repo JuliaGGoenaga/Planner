@@ -539,7 +539,8 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .note-card-meta{font-size:10px;color:var(--text3);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .note-card-preview{font-size:11px;color:var(--text2);line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-top:5px}
 .note-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.note-tag{font-size:9px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);padding:1px 6px;border-radius:8px}
+.note-tag{font-size:9px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);padding:1px 6px;border-radius:8px;cursor:pointer}
+.note-tag:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .btn-del{background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px 3px;border-radius:4px;opacity:.55;transition:opacity .15s,background .15s}
 .btn-del:hover{opacity:1;background:rgba(var(--red-rgb,220,38,38),.1)}
 
@@ -4010,6 +4011,9 @@ function renderNotes(){
     chips+=`<button class="fb${f===`proj:${p.id}`?' active':''}" onclick="setNoteFilter('proj:${p.id}')">${p.name}</button>`;
   });
   if(allMeet.length) chips+=`<button class="fb${f==='meeting'?' active':''}" onclick="setNoteFilter('meeting')">Reuniones</button>`;
+  // \u2500\u2500 Hashtag chips (any #tag used in notes or meeting notes) \u2500\u2500
+  const allTags=[...new Set([...allFree,...allMeet].flatMap(n=>noteTags(n)))].sort();
+  allTags.forEach(t=>{chips+=`<button class="fb${f===`tag:${t}`?' active':''}" onclick="setNoteFilter('tag:${t}')">${t}</button>`;});
   // \u2500\u2500 Sort buttons \u2500\u2500
   const sortBar=`<div style="display:flex;gap:4px;flex-shrink:0">
     <button class="btn btn-sm${!asc?' btn-p':''}" onclick="setNoteSort('newest')" title="M\u00e1s reciente primero"><i class="ti ti-sort-descending" style="font-size:12px"></i> Reciente</button>
@@ -4024,6 +4028,12 @@ function renderNotes(){
     // Show only meeting notes
     const shown=sortMeet(allMeet);
     html+=shown.length?shown.map(meetCard).join(''):`<div style="color:var(--text3);font-size:12px;padding:1rem 0">Sin notas de reuni\u00f3n.</div>`;
+  } else if(f.startsWith('tag:')){
+    // Notes + meeting notes carrying this hashtag
+    const tag=f.slice(4);
+    const parts=sortFree(allFree.filter(n=>noteTags(n).includes(tag))).map(noteCard)
+      .concat(sortMeet(allMeet.filter(n=>noteTags(n).includes(tag))).map(meetCard));
+    html+=parts.length?parts.join(''):`<div style="color:var(--text3);font-size:12px;padding:1rem 0">Sin notas con la etiqueta ${tag.replace(/</g,'&lt;')}.</div>`;
   } else if(f!=='all'){
     // Flat filtered list
     const shown=sortFree(allFree.filter(n=>{
@@ -4111,7 +4121,7 @@ function extractTags(text){return[...new Set((String(text||'').match(/#[\p{L}\d_
 function noteTags(n){return extractTags((n.title||'')+' '+((n.body||n.notes||'')+' '+(n.nextSteps||'')).replace(/<[^>]+>/g,' '));}
 // Just the heading lines (## / ###) of a note body, as an outline
 function noteOutline(html){return mdFromHtml(html||'').split('\n').filter(l=>/^#{1,3}\s/.test(l)).map(l=>l.trim());}
-function _tagChips(tags){if(!tags||!tags.length)return'';return`<div class="note-tags">${tags.map(t=>`<span class="note-tag">${t.replace(/</g,'&lt;')}</span>`).join('')}</div>`;}
+function _tagChips(tags){if(!tags||!tags.length)return'';return`<div class="note-tags">${tags.map(t=>`<span class="note-tag" onclick="event.stopPropagation();setNoteFilter('tag:${t}')" title="Filtrar por ${t.replace(/"/g,'')}">${t.replace(/</g,'&lt;')}</span>`).join('')}</div>`;}
 function noteToMarkdown(n){
   const title=(n.title&&n.title!=='Sin título')?n.title:'Nota';
   const dstr=(n.updatedAt||n.createdAt||'').slice(0,10);
@@ -4159,6 +4169,7 @@ function _notesForExport(){return[...(D.notes||[]).map(_freeItem),...(D.meetingN
 function _noteFilterLabel(f){
   if(f==='all')return'todas';
   if(f==='meeting')return'reuniones';
+  if(f.startsWith('tag:'))return f.slice(5);
   if(f.startsWith('cat:')){const c=NOTE_CATS.find(x=>x.id===f.slice(4));return c?c.label:'notas';}
   if(f.startsWith('proj:')){const p=D.projects.find(x=>x.id===parseInt(f.slice(5)));return p?p.name:'notas';}
   return'notas';
@@ -4169,6 +4180,7 @@ function exportNotesFiltered(){
   const f=S.noteFilter;
   let items;
   if(f==='meeting')items=(D.meetingNotes||[]).map(_meetItem);
+  else if(f.startsWith('tag:')){const tag=f.slice(4);items=[...(D.notes||[]).filter(n=>noteTags(n).includes(tag)).map(_freeItem),...(D.meetingNotes||[]).filter(n=>noteTags(n).includes(tag)).map(_meetItem)];}
   else if(f!=='all')items=(D.notes||[]).filter(n=>f.startsWith('cat:')?n.category===f.slice(4):(f.startsWith('proj:')?n.projectId===parseInt(f.slice(5)):true)).map(_freeItem);
   else items=_notesForExport();
   if(!items.length){_toast('No hay notas para exportar');return;}
