@@ -854,7 +854,7 @@ html.dark .cpick{box-shadow:0 0 0 1px rgba(255,255,255,0.2)}
         <div class="ph">
           <div class="pt">Notas</div>
           <div style="display:flex;gap:6px">
-            <button class="btn" onclick="openNotesExport()" title="Descargar notas como Markdown"><i class="ti ti-download"></i> Exportar</button>
+            <button class="btn" onclick="exportNotesFiltered()" title="Descargar en Markdown las notas del filtro activo"><i class="ti ti-download"></i> Exportar .md</button>
             <button class="btn btn-p" onclick="openM('note')"><i class="ti ti-plus"></i> Nueva nota</button>
           </div>
         </div>
@@ -4102,46 +4102,37 @@ function makeZip(files){
   const end=new Uint8Array([].concat(u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(cSize),u32(offset),u16(0)));
   return new Blob([...parts,...central,end],{type:'application/zip'});
 }
-function _notesForExport(){
-  const free=(D.notes||[]).map(n=>({title:(n.title&&n.title!=='Sin título')?n.title:'Nota',date:(n.updatedAt||n.createdAt||'').slice(0,10),tema:_noteTema(n),md:noteToMarkdown(n)}));
-  const meet=(D.meetingNotes||[]).map(n=>({title:n.title||'Reunión',date:(n.date||'').slice(0,10),tema:'Reuniones',md:meetToMarkdown(n)}));
-  return [...free,...meet];
+function _freeItem(n){return{title:(n.title&&n.title!=='Sin título')?n.title:'Nota',date:(n.updatedAt||n.createdAt||'').slice(0,10),tema:_noteTema(n),md:noteToMarkdown(n)};}
+function _meetItem(n){return{title:n.title||'Reunión',date:(n.date||'').slice(0,10),tema:'Reuniones',md:meetToMarkdown(n)};}
+function _notesForExport(){return[...(D.notes||[]).map(_freeItem),...(D.meetingNotes||[]).map(_meetItem)];}
+function _noteFilterLabel(f){
+  if(f==='all')return'todas';
+  if(f==='meeting')return'reuniones';
+  if(f.startsWith('cat:')){const c=NOTE_CATS.find(x=>x.id===f.slice(4));return c?c.label:'notas';}
+  if(f.startsWith('proj:')){const p=D.projects.find(x=>x.id===parseInt(f.slice(5)));return p?p.name:'notas';}
+  return'notas';
 }
-function openNotesExport(){
-  const items=_notesForExport();
-  document.getElementById('mtitle').textContent='Exportar notas a Markdown';
-  const mb=document.querySelector('.mbox');if(mb)mb.style.maxWidth='520px';
-  document.getElementById('mbody').innerHTML=`
-    <div style="font-size:12px;color:var(--text3);margin-bottom:12px">Descarga tus notas como archivos Markdown (.md) para usarlas fuera (Obsidian, Notion, VS Code…). <b>${items.length}</b> notas en total.</div>
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <button class="btn" onclick="exportNotesZip('flat')" style="justify-content:flex-start"><i class="ti ti-files"></i> Cada nota por separado (ZIP plano)</button>
-      <button class="btn" onclick="exportNotesZip('tema')" style="justify-content:flex-start"><i class="ti ti-folder"></i> Agrupadas por tema</button>
-      <button class="btn" onclick="exportNotesZip('fecha')" style="justify-content:flex-start"><i class="ti ti-calendar"></i> Agrupadas por fecha (año-mes)</button>
-      <button class="btn" onclick="exportNotesZip('temafecha')" style="justify-content:flex-start"><i class="ti ti-folders"></i> Por tema y fecha</button>
-    </div>
-    <div class="snote" id="notes-export-msg" style="margin-top:10px"></div>`;
-  document.getElementById('macts').innerHTML=`<button class="btn btn-p" onclick="closeM()">Cerrar</button>`;
-  document.getElementById('mo').classList.add('open');
-}
-function exportNotesZip(mode){
-  const items=_notesForExport();
-  const msg=document.getElementById('notes-export-msg');
-  if(!items.length){if(msg){msg.style.color='var(--red)';msg.textContent='No hay notas para exportar.';}return;}
+// Export the notes matching the active filter chip. One note → a single .md; several → a ZIP
+// (grouped into tema folders only when exporting "Todas").
+function exportNotesFiltered(){
+  const f=S.noteFilter;
+  let items;
+  if(f==='meeting')items=(D.meetingNotes||[]).map(_meetItem);
+  else if(f!=='all')items=(D.notes||[]).filter(n=>f.startsWith('cat:')?n.category===f.slice(4):(f.startsWith('proj:')?n.projectId===parseInt(f.slice(5)):true)).map(_freeItem);
+  else items=_notesForExport();
+  if(!items.length){_toast('No hay notas para exportar');return;}
+  const label=_noteFilterLabel(f);
+  if(items.length===1){_dlText((_slug(items[0].title)||'nota')+'.md',items[0].md);_toast('Nota descargada');return;}
+  const groupByTema=(f==='all');
   const used={};
   const uniq=path=>{let n=path,i=2;while(used[n.toLowerCase()]){n=path.replace(/\.md$/,'')+'-'+i+'.md';i++;}used[n.toLowerCase()]=1;return n;};
   const files=items.map(it=>{
     const base=_slug((it.date?it.date+'-':'')+it.title)||'nota';
-    const tema=_slug(it.tema)||'sin-tema';
-    const ym=(it.date||'').slice(0,7)||'sin-fecha';
-    let path;
-    if(mode==='tema')path=`${tema}/${base}.md`;
-    else if(mode==='fecha')path=`${ym}/${base}.md`;
-    else if(mode==='temafecha')path=`${tema}/${ym}/${base}.md`;
-    else path=`${base}.md`;
+    const path=groupByTema?`${_slug(it.tema)||'sin-tema'}/${base}.md`:`${base}.md`;
     return{name:uniq(path),data:it.md};
   });
-  _dlBlob(`notas-${mode}-${todayStr()}.zip`,makeZip(files));
-  if(msg){msg.style.color='var(--green)';msg.textContent=`✓ ${files.length} notas exportadas.`;}
+  _dlBlob(`notas-${_slug(label)||'todas'}-${todayStr()}.zip`,makeZip(files));
+  _toast(`${files.length} notas exportadas`);
 }
 
 // ── AI CHAT ───────────────────────────────────────────────────────────────
