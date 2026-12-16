@@ -4052,7 +4052,13 @@ function mdFromHtml(html){
       else if(t==='S'||t==='STRIKE'||t==='DEL')s+='~~'+inline(c).trim()+'~~';
       else if(t==='CODE')s+='`'+inline(c).replace(/`/g,'')+'`';
       else if(t==='A'){const txt=inline(c).trim();const href=c.getAttribute('href')||'';s+=href?`[${txt||href}](${href})`:txt;}
-      else s+=inline(c);
+      else if(t==='MARK'){const inner=inline(c).trim();s+=inner?'=='+inner+'==':'';}
+      else{
+        const bg=c.style&&c.style.backgroundColor;
+        const inner=inline(c);
+        if(bg&&!/^(transparent|rgba?\(0,\s*0,\s*0,\s*0\))$/i.test(bg.trim())&&inner.trim())s+='=='+inner.trim()+'==';
+        else s+=inner;
+      }
     });
     return s;
   };
