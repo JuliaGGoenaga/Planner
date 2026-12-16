@@ -846,7 +846,10 @@ html.dark .cpick{box-shadow:0 0 0 1px rgba(255,255,255,0.2)}
       <div class="page" id="page-notes">
         <div class="ph">
           <div class="pt">Notas</div>
-          <button class="btn btn-p" onclick="openM('note')"><i class="ti ti-plus"></i> Nueva nota</button>
+          <div style="display:flex;gap:6px">
+            <button class="btn" onclick="openNotesExport()" title="Descargar notas como Markdown"><i class="ti ti-download"></i> Exportar</button>
+            <button class="btn btn-p" onclick="openM('note')"><i class="ti ti-plus"></i> Nueva nota</button>
+          </div>
         </div>
         <div id="notes-list"></div>
       </div>
@@ -3891,6 +3894,7 @@ function renderNotes(){
         ${badge}
         <span style="font-size:9px;color:var(--text3);white-space:nowrap;flex-shrink:0">${when}</span>
         <button class="btn-del" onclick="event.stopPropagation();openEdit('note',${n.id})" style="flex-shrink:0;padding:2px 4px" title="Editar"><i class="ti ti-pencil" style="font-size:12px"></i></button>
+        <button class="btn-del" onclick="event.stopPropagation();downloadNoteMd(${n.id})" style="flex-shrink:0;padding:2px 4px" title="Descargar .md"><i class="ti ti-download" style="font-size:12px"></i></button>
         <button class="btn-del" onclick="event.stopPropagation();delNote(${n.id})" style="color:var(--red);flex-shrink:0;padding:2px 4px"><i class="ti ti-trash" style="font-size:12px"></i></button>
       </div>
       ${preview?`<div class="note-card-preview">${preview.replace(/</g,'&lt;')}${(n.body||'').length>130?'\u2026':''}</div>`:''}
@@ -3904,6 +3908,7 @@ function renderNotes(){
         <i class="ti ti-notebook" style="font-size:14px;color:var(--blue);flex-shrink:0;margin-top:1px"></i>
         <div class="note-card-title">${safeTitle}</div>
         <span style="font-size:9px;color:var(--text3);white-space:nowrap;flex-shrink:0">${n.date}${n.time?' \u00b7 '+n.time:''}</span>
+        <button class="btn-del" onclick="event.stopPropagation();downloadMeetMd(${n.id})" style="flex-shrink:0;padding:2px 4px" title="Descargar .md"><i class="ti ti-download" style="font-size:12px"></i></button>
         <button class="btn-del" onclick="event.stopPropagation();deleteMeetingNote(${n.id})" style="color:var(--red);flex-shrink:0;padding:2px 4px"><i class="ti ti-trash" style="font-size:12px"></i></button>
       </div>
       ${preview?`<div class="note-card-preview">${preview}\u2026</div>`:''}
@@ -3958,6 +3963,143 @@ function renderNotes(){
     if(!allFree.length&&!allMeet.length){html+=`<div style="color:var(--text3);font-size:12px;padding:2rem 0;text-align:center;line-height:1.8"><i class="ti ti-notes" style="font-size:28px;display:block;margin-bottom:8px;opacity:.3"></i>Sin notas a\u00fan.<br>Pulsa <strong>+ Nueva nota</strong> para empezar.</div>`;}
   }
   el.innerHTML=html;
+}
+
+// ── NOTES → MARKDOWN EXPORT ───────────────────────────────────────────────
+// Convert a note's rich HTML body to Markdown (headings, bold/italic/strike,
+// code, links, lists, checklists, blockquote, divider).
+function mdFromHtml(html){
+  const wrap=document.createElement('div');wrap.innerHTML=html||'';
+  const inline=el=>{
+    let s='';
+    el.childNodes.forEach(c=>{
+      if(c.nodeType===3){s+=c.nodeValue;return;}
+      if(c.nodeType!==1)return;
+      if(c.classList&&c.classList.contains('mn-chk-box'))return; // skip the checkbox marker
+      const t=c.tagName;
+      if(t==='BR')s+='\n';
+      else if(t==='STRONG'||t==='B')s+='**'+inline(c).trim()+'**';
+      else if(t==='EM'||t==='I')s+='*'+inline(c).trim()+'*';
+      else if(t==='S'||t==='STRIKE'||t==='DEL')s+='~~'+inline(c).trim()+'~~';
+      else if(t==='CODE')s+='`'+inline(c).replace(/`/g,'')+'`';
+      else if(t==='A'){const txt=inline(c).trim();const href=c.getAttribute('href')||'';s+=href?`[${txt||href}](${href})`:txt;}
+      else s+=inline(c);
+    });
+    return s;
+  };
+  const lines=[];
+  const isBlock=el=>el.nodeType===1&&(['DIV','P','UL','OL','BLOCKQUOTE','H1','H2','H3','HR'].includes(el.tagName)||(el.classList&&el.classList.contains('mn-chk')));
+  const walk=parent=>{
+    parent.childNodes.forEach(c=>{
+      if(c.nodeType===3){const t=c.nodeValue.trim();if(t)lines.push(t);return;}
+      if(c.nodeType!==1)return;
+      const tag=c.tagName;
+      if(c.classList&&c.classList.contains('mn-chk')){lines.push(`- [${c.classList.contains('done')?'x':' '}] ${inline(c).trim()}`);return;}
+      if(tag==='H1')lines.push('# '+inline(c).trim());
+      else if(tag==='H2')lines.push('## '+inline(c).trim());
+      else if(tag==='H3')lines.push('### '+inline(c).trim());
+      else if(tag==='HR')lines.push('---');
+      else if(tag==='UL'){[...c.children].forEach(li=>{if(li.tagName==='LI')lines.push('- '+inline(li).trim());});}
+      else if(tag==='OL'){let i=1;[...c.children].forEach(li=>{if(li.tagName==='LI')lines.push((i++)+'. '+inline(li).trim());});}
+      else if(tag==='BLOCKQUOTE'){inline(c).trim().split('\n').forEach(l=>lines.push('> '+l));}
+      else if(tag==='DIV'||tag==='P'){
+        if([...c.children].some(isBlock))walk(c);
+        else{const txt=inline(c).trim();if(txt)lines.push(txt);}
+      }
+      else{const txt=inline(c).trim();if(txt)lines.push(txt);}
+    });
+  };
+  walk(wrap);
+  const isListLine=s=>/^(- |\d+\. |> )/.test(s);
+  let md='';
+  for(let i=0;i<lines.length;i++){
+    if(i>0)md+=(isListLine(lines[i])&&isListLine(lines[i-1]))?'\n':'\n\n';
+    md+=lines[i];
+  }
+  return md.replace(/\n{3,}/g,'\n\n').trim();
+}
+function _noteTema(n){const proj=n.projectId?D.projects.find(p=>p.id===n.projectId):null;if(proj)return proj.name;const cat=n.category?NOTE_CATS.find(c=>c.id===n.category):null;return cat?cat.label:'Sin categoría';}
+function noteToMarkdown(n){
+  const title=(n.title&&n.title!=='Sin título')?n.title:'Nota';
+  const dstr=(n.updatedAt||n.createdAt||'').slice(0,10);
+  let md=`---\ntitle: ${title.replace(/\n/g,' ')}\n`;
+  if(dstr)md+=`date: ${dstr}\n`;
+  md+=`tema: ${_noteTema(n)}\n---\n\n# ${title}\n\n`+mdFromHtml(n.body||'');
+  return md.trim()+'\n';
+}
+function meetToMarkdown(n){
+  const title=n.title||'Reunión';
+  let md=`---\ntitle: ${title.replace(/\n/g,' ')}\n`;
+  if(n.date)md+=`date: ${n.date}${n.time?' '+n.time:''}\n`;
+  md+=`tema: Reuniones\n---\n\n# ${title}\n\n`;
+  const att=(n.attendees||[]).filter(a=>a.name||a.email).map(a=>a.name||a.email);
+  if(att.length)md+=`**Asistentes:** ${att.join(', ')}\n\n`;
+  if(n.notes&&n.notes.replace(/<[^>]+>/g,'').trim())md+=`## Notas\n\n${mdFromHtml(n.notes)}\n\n`;
+  if(n.nextSteps&&n.nextSteps.replace(/<[^>]+>/g,'').trim())md+=`## Próximos pasos\n\n${mdFromHtml(n.nextSteps)}\n`;
+  return md.trim()+'\n';
+}
+function _slug(s){return String(s||'').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60);}
+function _dlBlob(name,blob){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+function _dlText(name,text){_dlBlob(name,new Blob([text],{type:'text/markdown;charset=utf-8'}));}
+function downloadNoteMd(id){const n=D.notes.find(x=>x.id===id);if(!n)return;_dlText((_slug((n.title&&n.title!=='Sin título')?n.title:'nota')||'nota')+'.md',noteToMarkdown(n));}
+function downloadMeetMd(id){const n=(D.meetingNotes||[]).find(x=>x.id===id);if(!n)return;_dlText((_slug(n.title||'reunion')||'reunion')+'.md',meetToMarkdown(n));}
+// Minimal dependency-free ZIP (store method) so bulk export works offline
+function _crc32(bytes){let c=~0>>>0;for(let i=0;i<bytes.length;i++){c^=bytes[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return(~c)>>>0;}
+function makeZip(files){
+  const enc=new TextEncoder();const u16=n=>[n&255,(n>>8)&255];const u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255];
+  const parts=[];const central=[];let offset=0;
+  files.forEach(f=>{
+    const nameB=enc.encode(f.name),dataB=enc.encode(f.data),crc=_crc32(dataB);
+    const local=[].concat(u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(dataB.length),u32(dataB.length),u16(nameB.length),u16(0));
+    parts.push(new Uint8Array(local),nameB,dataB);
+    const cen=[].concat(u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(dataB.length),u32(dataB.length),u16(nameB.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset));
+    central.push(new Uint8Array(cen),nameB);
+    offset+=local.length+nameB.length+dataB.length;
+  });
+  let cSize=0;central.forEach(c=>cSize+=c.length);
+  const end=new Uint8Array([].concat(u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(cSize),u32(offset),u16(0)));
+  return new Blob([...parts,...central,end],{type:'application/zip'});
+}
+function _notesForExport(){
+  const free=(D.notes||[]).map(n=>({title:(n.title&&n.title!=='Sin título')?n.title:'Nota',date:(n.updatedAt||n.createdAt||'').slice(0,10),tema:_noteTema(n),md:noteToMarkdown(n)}));
+  const meet=(D.meetingNotes||[]).map(n=>({title:n.title||'Reunión',date:(n.date||'').slice(0,10),tema:'Reuniones',md:meetToMarkdown(n)}));
+  return [...free,...meet];
+}
+function openNotesExport(){
+  const items=_notesForExport();
+  document.getElementById('mtitle').textContent='Exportar notas a Markdown';
+  const mb=document.querySelector('.mbox');if(mb)mb.style.maxWidth='520px';
+  document.getElementById('mbody').innerHTML=`
+    <div style="font-size:12px;color:var(--text3);margin-bottom:12px">Descarga tus notas como archivos Markdown (.md) para usarlas fuera (Obsidian, Notion, VS Code…). <b>${items.length}</b> notas en total.</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="btn" onclick="exportNotesZip('flat')" style="justify-content:flex-start"><i class="ti ti-files"></i> Cada nota por separado (ZIP plano)</button>
+      <button class="btn" onclick="exportNotesZip('tema')" style="justify-content:flex-start"><i class="ti ti-folder"></i> Agrupadas por tema</button>
+      <button class="btn" onclick="exportNotesZip('fecha')" style="justify-content:flex-start"><i class="ti ti-calendar"></i> Agrupadas por fecha (año-mes)</button>
+      <button class="btn" onclick="exportNotesZip('temafecha')" style="justify-content:flex-start"><i class="ti ti-folders"></i> Por tema y fecha</button>
+    </div>
+    <div class="snote" id="notes-export-msg" style="margin-top:10px"></div>`;
+  document.getElementById('macts').innerHTML=`<button class="btn btn-p" onclick="closeM()">Cerrar</button>`;
+  document.getElementById('mo').classList.add('open');
+}
+function exportNotesZip(mode){
+  const items=_notesForExport();
+  const msg=document.getElementById('notes-export-msg');
+  if(!items.length){if(msg){msg.style.color='var(--red)';msg.textContent='No hay notas para exportar.';}return;}
+  const used={};
+  const uniq=path=>{let n=path,i=2;while(used[n.toLowerCase()]){n=path.replace(/\.md$/,'')+'-'+i+'.md';i++;}used[n.toLowerCase()]=1;return n;};
+  const files=items.map(it=>{
+    const base=_slug((it.date?it.date+'-':'')+it.title)||'nota';
+    const tema=_slug(it.tema)||'sin-tema';
+    const ym=(it.date||'').slice(0,7)||'sin-fecha';
+    let path;
+    if(mode==='tema')path=`${tema}/${base}.md`;
+    else if(mode==='fecha')path=`${ym}/${base}.md`;
+    else if(mode==='temafecha')path=`${tema}/${ym}/${base}.md`;
+    else path=`${base}.md`;
+    return{name:uniq(path),data:it.md};
+  });
+  _dlBlob(`notas-${mode}-${todayStr()}.zip`,makeZip(files));
+  if(msg){msg.style.color='var(--green)';msg.textContent=`✓ ${files.length} notas exportadas.`;}
 }
 
 // ── AI CHAT ───────────────────────────────────────────────────────────────
