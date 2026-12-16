@@ -3068,13 +3068,14 @@ function buildM(){
     <div id="m-pct-preview" style="font-size:12px;color:var(--text2);margin-top:2px"></div>`;
   }
   else if(type==='forecast'){
-    if(!D.projects.length)b=`<div style="font-size:12px;color:var(--text3)">Crea algún proyecto primero.</div>`;
+    const fcProjects=D.projects.filter(p=>!p.archived);
+    if(!fcProjects.length)b=`<div style="font-size:12px;color:var(--text3)">Crea algún proyecto primero.</div>`;
     else{
       _fcCtx=nextNMonths(6);
       b=`<div style="font-size:11px;color:var(--text3);margin-bottom:10px">Previsión general: define, para cada proyecto y mes, el <b>% del total de horas</b> que prevés dedicarle. La previsión del <b>mes en curso</b> fija también la meta de ese proyecto.</div>
       <div style="overflow-x:auto"><table class="fc-table">
         <thead><tr><th>Proyecto</th>${_fcCtx.map(mo=>`<th>${mo.label}</th>`).join('')}</tr></thead>
-        <tbody>${D.projects.map(p=>`<tr><td>${p.name}</td>${_fcCtx.map(mo=>`<td><input type="number" min="0" max="100" step="1" class="fc-in" data-pid="${p.id}" data-ym="${mo.ym}" value="${(p.forecast&&p.forecast[mo.ym])||(mo.ym===curMonthStr()?(p.monthTargetPct||''):'')}" oninput="fcRecalc()"/></td>`).join('')}</tr>`).join('')}</tbody>
+        <tbody>${fcProjects.map(p=>`<tr><td>${p.name}</td>${_fcCtx.map(mo=>`<td><input type="number" min="0" max="100" step="1" class="fc-in" data-pid="${p.id}" data-ym="${mo.ym}" value="${(p.forecast&&p.forecast[mo.ym])||(mo.ym===curMonthStr()?(p.monthTargetPct||''):'')}" oninput="fcRecalc()"/></td>`).join('')}</tr>`).join('')}</tbody>
         <tfoot><tr><td>Total</td>${_fcCtx.map(mo=>`<td id="fc-tot-${mo.ym}"></td>`).join('')}</tr>
                <tr><td style="color:var(--text3)">Horas</td>${_fcCtx.map(mo=>`<td id="fc-hrs-${mo.ym}" style="color:var(--text3);font-weight:400"></td>`).join('')}</tr></tfoot>
       </table></div>
