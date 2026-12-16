@@ -4343,20 +4343,23 @@ function buildLLMContext(full=false){
   const later=full?[]:pend.filter(t=>t.date&&t.date>cutoff);
   // Notes
   const indent=t=>t?'\n'+t.split('\n').map(l=>'  '+l).join('\n'):'';
+  // Keep Markdown only when it adds structure (headings, lists, checklists, emphasis…);
+  // for plain prose use a compact single-line preview so we don't waste tokens.
+  const isStructured=md=>/(^|\n)(#{1,3} |[-*] |\d+\. |> |- \[)/.test(md)||/(\*\*|`|==|~~|\]\()/.test(md);
+  const fmtBody=(html,cap)=>{
+    const md=mdFromHtml(html||'');if(!md)return'';
+    const structured=isStructured(md);
+    const content=full?md:(structured?md:md.replace(/\s+/g,' ').trim()).slice(0,cap);
+    return content.includes('\n')?indent(content):(content?': '+content:'');
+  };
   const sortedNotes=[...(D.notes||[])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   const notesStr=lim(sortedNotes,12).map(n=>{
     const cat=n.category?NOTE_CATS.find(c=>c.id===n.category):null;
     const proj=n.projectId?D.projects.find(p=>p.id===n.projectId):null;
-    const md=mdFromHtml(n.body||'');
-    const content=full?md:md.slice(0,bodyPreview);
-    return `• "${n.title}" [${cat?cat.label:proj?proj.name:'Sin categoría'}]${indent(content)}`;
+    return `• "${n.title}" [${cat?cat.label:proj?proj.name:'Sin categoría'}]${fmtBody(n.body,bodyPreview)}`;
   }).join('\n\n')||'(ninguna)';
   const sortedMeet=[...(D.meetingNotes||[])].sort((a,b)=>b.date.localeCompare(a.date));
-  const meetStr=lim(sortedMeet,5).map(n=>{
-    const md=mdFromHtml(n.notes||'');
-    const content=full?md:md.slice(0,120);
-    return `• ${n.date}: "${n.title}"${indent(content)}`;
-  }).join('\n\n');
+  const meetStr=lim(sortedMeet,5).map(n=>`• ${n.date}: "${n.title}"${fmtBody(n.notes,full?400:120)}`).join('\n\n');
   // Ideas
   const ideasStr=(D.ideas||[]).map(i=>{const tp=D.topics.find(t=>t.id===i.topicId);return`• ${i.text}${tp?' ['+tp.name+']':''}${i.taskId?' (→ tarea)':''}`;}).join('\n')||'(ninguna)';
   // Timeblocks
