@@ -623,8 +623,14 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
   .year-grid{grid-template-columns:repeat(2,1fr) !important;gap:6px}
   /* Modal fills more of the screen */
   .mo{padding:8px}
-  .mbox{padding:10px 12px;max-height:97dvh !important}
-  .mn-editor{min-height:80px;max-height:150px}
+  .mbox{padding:10px 12px;max-height:97dvh !important;overscroll-behavior:contain}
+  /* Single scroll container on mobile: let the editor/viewer grow and the modal
+     scroll as one, instead of nesting a tall scroll area that traps the gesture. */
+  #m-body.mn-editor{max-height:none !important}
+  .mn-editor{min-height:80px;max-height:none}
+  .mn-view,.nv-md{max-height:none}
+  /* Keep the action buttons reachable at the bottom of a long modal */
+  .macts{position:sticky;bottom:0;background:var(--surface);margin-top:12px;padding:9px 0 2px;border-top:1px solid var(--border)}
   /* 16px on every focusable text field prevents iOS from auto-zooming on focus */
   .mn-editor,.t-desc-input,.step-txt,.ai-input-row textarea,.mn-view{font-size:16px}
   .plan-bubble{font-size:7px;line-height:1;padding:0 3px;margin-top:1px;cursor:default}
