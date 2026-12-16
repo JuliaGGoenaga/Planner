@@ -538,6 +538,8 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .note-card-title{font-size:13px;font-weight:600;flex:1;line-height:1.3}
 .note-card-meta{font-size:10px;color:var(--text3);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .note-card-preview{font-size:11px;color:var(--text2);line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-top:5px}
+.note-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.note-tag{font-size:9px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);padding:1px 6px;border-radius:8px}
 .btn-del{background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px 3px;border-radius:4px;opacity:.55;transition:opacity .15s,background .15s}
 .btn-del:hover{opacity:1;background:rgba(var(--red-rgb,220,38,38),.1)}
 
@@ -3975,6 +3977,7 @@ function renderNotes(){
         <button class="btn-del" onclick="event.stopPropagation();delNote(${n.id})" style="color:var(--red);flex-shrink:0;padding:2px 4px"><i class="ti ti-trash" style="font-size:12px"></i></button>
       </div>
       ${preview?`<div class="note-card-preview">${preview.replace(/</g,'&lt;')}${(n.body||'').length>130?'\u2026':''}</div>`:''}
+      ${_tagChips(noteTags(n))}
     </div>`;
   }
   function meetCard(n){
@@ -3989,6 +3992,7 @@ function renderNotes(){
         <button class="btn-del" onclick="event.stopPropagation();deleteMeetingNote(${n.id})" style="color:var(--red);flex-shrink:0;padding:2px 4px"><i class="ti ti-trash" style="font-size:12px"></i></button>
       </div>
       ${preview?`<div class="note-card-preview">${preview}\u2026</div>`:''}
+      ${_tagChips(noteTags(n))}
     </div>`;
   }
   function sectionHead(icon,label,color,mt=0){
@@ -4102,6 +4106,12 @@ function mdFromHtml(html){
   return md.replace(/\n{3,}/g,'\n\n').trim();
 }
 function _noteTema(n){const proj=n.projectId?D.projects.find(p=>p.id===n.projectId):null;if(proj)return proj.name;const cat=n.category?NOTE_CATS.find(c=>c.id===n.category):null;return cat?cat.label:'Sin categoría';}
+// Hashtags the user typed in a note (#dato #acta #idea #reminder …)
+function extractTags(text){return[...new Set((String(text||'').match(/#[\p{L}\d_][\p{L}\d_-]*/gu)||[]).map(t=>t.toLowerCase()))];}
+function noteTags(n){return extractTags((n.title||'')+' '+((n.body||n.notes||'')+' '+(n.nextSteps||'')).replace(/<[^>]+>/g,' '));}
+// Just the heading lines (## / ###) of a note body, as an outline
+function noteOutline(html){return mdFromHtml(html||'').split('\n').filter(l=>/^#{1,3}\s/.test(l)).map(l=>l.trim());}
+function _tagChips(tags){if(!tags||!tags.length)return'';return`<div class="note-tags">${tags.map(t=>`<span class="note-tag">${t.replace(/</g,'&lt;')}</span>`).join('')}</div>`;}
 function noteToMarkdown(n){
   const title=(n.title&&n.title!=='Sin título')?n.title:'Nota';
   const dstr=(n.updatedAt||n.createdAt||'').slice(0,10);
@@ -4352,14 +4362,34 @@ function buildLLMContext(full=false){
     const content=full?md:(structured?md:md.replace(/\s+/g,' ').trim()).slice(0,cap);
     return content.includes('\n')?indent(content):(content?': '+content:'');
   };
-  const sortedNotes=[...(D.notes||[])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-  const notesStr=lim(sortedNotes,12).map(n=>{
-    const cat=n.category?NOTE_CATS.find(c=>c.id===n.category):null;
-    const proj=n.projectId?D.projects.find(p=>p.id===n.projectId):null;
-    return `• "${n.title}" [${cat?cat.label:proj?proj.name:'Sin categoría'}]${fmtBody(n.body,bodyPreview)}`;
-  }).join('\n\n')||'(ninguna)';
-  const sortedMeet=[...(D.meetingNotes||[])].sort((a,b)=>b.date.localeCompare(a.date));
-  const meetStr=lim(sortedMeet,5).map(n=>`• ${n.date}: "${n.title}"${fmtBody(n.notes,full?400:120)}`).join('\n\n');
+  // Tiered notes context (saves tokens, helps the model locate fast): an INDEX of every
+  // note — project tag · hashtags · title · subtitles — grouped by date, then the full
+  // CONTENT of only the recent notes (everything in full-context mode).
+  const d6=new Date();d6.setMonth(d6.getMonth()-6);const S6=dStr(d6);
+  const d12=new Date();d12.setMonth(d12.getMonth()-12);const S12=dStr(d12);
+  const tierOf=dt=>dt>=S6?0:(dt>=S12?1:2);
+  const tierNames=['Últimos 6 meses','6–12 meses','Más antiguas'];
+  const entry=(n,kind)=>{
+    const html=kind==='meet'?((n.notes||'')+'\n'+(n.nextSteps||'')):n.body;
+    const date=((kind==='meet'?n.date:(n.updatedAt||n.createdAt))||'').slice(0,10);
+    const proj=(kind!=='meet'&&n.projectId)?((D.projects.find(p=>p.id===n.projectId)||{}).name||''):'';
+    const cat=(kind!=='meet'&&n.category)?((NOTE_CATS.find(c=>c.id===n.category)||{}).label||''):'';
+    return{date,title:n.title||'(sin título)',kind,proj,cat,tags:noteTags(n),outline:noteOutline(html),md:mdFromHtml(html||'')};
+  };
+  const allEntries=[...(D.notes||[]).map(n=>entry(n,'free')),...(D.meetingNotes||[]).map(n=>entry(n,'meet'))]
+    .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const label=e=>[e.kind==='meet'?'Reunión':(e.proj?'Proyecto: '+e.proj:(e.cat||'Sin categoría')),e.tags.join(' ')].filter(Boolean).join(' · ');
+  let idx='';
+  [0,1,2].forEach(t=>{
+    const es=allEntries.filter(e=>tierOf(e.date)===t);if(!es.length)return;
+    idx+=`\n— ${tierNames[t]} —\n`+es.map(e=>`• ${e.date||'s/f'} · "${e.title}" · ${label(e)}`+(e.outline.length?indent(e.outline.join('\n')):'')).join('\n');
+  });
+  const notesStr=(idx.trim()||'(ninguna)');
+  const contentEntries=full?allEntries:allEntries.filter(e=>tierOf(e.date)===0);
+  const contentStr=contentEntries.map(e=>{
+    const body=full?e.md:e.md.slice(0,600);
+    return `### "${e.title}" (${e.date||'s/f'}) · ${label(e)}\n${body}`.trim();
+  }).join('\n\n');
   // Ideas
   const ideasStr=(D.ideas||[]).map(i=>{const tp=D.topics.find(t=>t.id===i.topicId);return`• ${i.text}${tp?' ['+tp.name+']':''}${i.taskId?' (→ tarea)':''}`;}).join('\n')||'(ninguna)';
   // Timeblocks
@@ -4386,8 +4416,12 @@ ${upcoming.map(fmtT).join('\n')||'(ninguna)'}
 MÁS ADELANTE (${later.length}):
 ${later.slice(0,full?9999:10).map(fmtT).join('\n')||'(ninguna)'}
 
-══ NOTAS ══
-${notesStr}${meetStr?'\nNOTAS DE REUNIÓN:\n'+meetStr:''}
+══ NOTAS · ÍNDICE (proyecto · #etiquetas · título · subtítulos, por fecha) ══
+Usa este índice para localizar la nota relevante por su etiqueta, título o subtítulo antes de mirar el contenido.
+${notesStr}
+
+══ NOTAS · CONTENIDO (${full?'todas':'últimos 6 meses'}) ══
+${contentStr||'(ninguno)'}
 
 ══ IDEAS ══
 ${ideasStr}
