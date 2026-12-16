@@ -4342,16 +4342,21 @@ function buildLLMContext(full=false){
   const upcoming=pend.filter(t=>!t.date||(t.date>=today&&t.date<=cutoff)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
   const later=full?[]:pend.filter(t=>t.date&&t.date>cutoff);
   // Notes
+  const indent=t=>t?'\n'+t.split('\n').map(l=>'  '+l).join('\n'):'';
   const sortedNotes=[...(D.notes||[])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   const notesStr=lim(sortedNotes,12).map(n=>{
     const cat=n.category?NOTE_CATS.find(c=>c.id===n.category):null;
     const proj=n.projectId?D.projects.find(p=>p.id===n.projectId):null;
-    const preview=(n.body||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,bodyPreview);
-    return `• "${n.title}" [${cat?cat.label:proj?proj.name:'Sin categoría'}]${preview?': '+preview:''}`;
-  }).join('\n')||'(ninguna)';
+    const md=mdFromHtml(n.body||'');
+    const content=full?md:md.slice(0,bodyPreview);
+    return `• "${n.title}" [${cat?cat.label:proj?proj.name:'Sin categoría'}]${indent(content)}`;
+  }).join('\n\n')||'(ninguna)';
   const sortedMeet=[...(D.meetingNotes||[])].sort((a,b)=>b.date.localeCompare(a.date));
-  const meetStr=lim(sortedMeet,5)
-    .map(n=>`• ${n.date}: "${n.title}" — ${(n.notes||'').replace(/<[^>]+>/g,' ').trim().slice(0,full?400:120)}`).join('\n');
+  const meetStr=lim(sortedMeet,5).map(n=>{
+    const md=mdFromHtml(n.notes||'');
+    const content=full?md:md.slice(0,120);
+    return `• ${n.date}: "${n.title}"${indent(content)}`;
+  }).join('\n\n');
   // Ideas
   const ideasStr=(D.ideas||[]).map(i=>{const tp=D.topics.find(t=>t.id===i.topicId);return`• ${i.text}${tp?' ['+tp.name+']':''}${i.taskId?' (→ tarea)':''}`;}).join('\n')||'(ninguna)';
   // Timeblocks
