@@ -498,6 +498,7 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .mn-editor:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
 .mn-editor b,.mn-editor strong{font-weight:700}.mn-editor i,.mn-editor em{font-style:italic}
 .mn-editor u{text-decoration:underline}.mn-editor s,.mn-editor strike{text-decoration:line-through}
+.mn-editor h1{font-size:23px;font-weight:800;margin:8px 0 3px;line-height:1.2}
 .mn-editor h2{font-size:19px;font-weight:800;margin:6px 0 2px}
 .mn-editor h3{font-size:16px;font-weight:700;margin:4px 0 2px}
 .mn-editor ol{padding-left:20px}.mn-editor ul{padding-left:20px}
@@ -510,6 +511,7 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .app-toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(10px);background:var(--text);color:var(--surface);font-size:12px;font-weight:600;padding:8px 14px;border-radius:20px;box-shadow:0 6px 24px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:400}
 .app-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .mn-view{font-size:14px;line-height:1.6;max-height:74vh;overflow-y:auto;word-break:break-word;color:var(--text)}
+.mn-view h1{font-size:23px;font-weight:800;margin:10px 0 4px;line-height:1.2}
 .mn-view h2{font-size:19px;font-weight:800;margin:8px 0 3px}
 .mn-view h3{font-size:16px;font-weight:700;margin:6px 0 2px}
 .mn-view ul,.mn-view ol{padding-left:22px;margin:4px 0}
@@ -3727,8 +3729,32 @@ function toggleMeetingNotesMode(){
 function mnCmd(cmd,val){document.execCommand('styleWithCSS',false,true);document.execCommand(cmd,false,val||null);}
 function mnBlock(tag){
   // toggle a block format (title vs normal paragraph)
+  _ensureLineBlock();
   const cur=(document.queryCommandValue('formatBlock')||'').toLowerCase();
   document.execCommand('formatBlock',false,cur===tag?'<div>':'<'+tag+'>');
+}
+// formatBlock wraps ALL root content when the caret's line is loose text directly
+// inside the contenteditable. Wrap just the current line in a <div> first so headings
+// apply per-line (needed for the first line, which browsers leave unwrapped).
+function _ensureLineBlock(){
+  const sel=window.getSelection();if(!sel||!sel.rangeCount)return;
+  const r=sel.getRangeAt(0);
+  const sc=r.startContainer;
+  const ed=(sc.nodeType===1?sc:sc.parentNode)&&(sc.nodeType===1?sc:sc.parentNode).closest('.mn-editor');
+  if(!ed)return;
+  const isBlock=el=>el&&el.nodeType===1&&/^(DIV|P|H1|H2|H3|BLOCKQUOTE|LI|UL|OL|PRE)$/.test(el.tagName);
+  // direct child of the editor that contains the caret
+  let child=sc;while(child&&child.parentNode&&child.parentNode!==ed)child=child.parentNode;
+  if(!child||child.parentNode!==ed||isBlock(child))return;
+  const isBreak=el=>el&&el.nodeType===1&&(el.tagName==='BR'||isBlock(el));
+  let start=child;while(start.previousSibling&&!isBreak(start.previousSibling))start=start.previousSibling;
+  let end=child;while(end.nextSibling&&!isBreak(end.nextSibling))end=end.nextSibling;
+  const caretNode=r.startContainer,caretOff=r.startOffset;
+  try{
+    const wrapR=document.createRange();wrapR.setStartBefore(start);wrapR.setEndAfter(end);
+    const div=document.createElement('div');wrapR.surroundContents(div);
+    const nr=document.createRange();nr.setStart(caretNode,caretOff);nr.collapse(true);sel.removeAllRanges();sel.addRange(nr);
+  }catch(e){}
 }
 function mnLink(){
   const sel=window.getSelection();
@@ -3793,8 +3819,9 @@ function _mnToolbar(){
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('underline')" title="Subrayado"><u>U</u></button>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();document.execCommand('strikeThrough')" title="Tachado"><s>S</s></button>
     <span class="mn-tb-sep"></span>
-    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h2')" title="Título"><b style="font-size:14px">T</b></button>
-    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h3')" title="Subtítulo"><b style="font-size:11px">t</b></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h1')" title="Título 1 (#)"><b style="font-size:12px">H1</b></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h2')" title="Título 2 (##)"><b style="font-size:11px">H2</b></button>
+    <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('h3')" title="Título 3 (###)"><b style="font-size:10px">H3</b></button>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnBlock('blockquote')" title="Cita"><i class="ti ti-quote" style="font-size:13px"></i></button>
     <button type="button" class="mn-tb-btn" onmousedown="event.preventDefault();mnCode()" title="Código"><i class="ti ti-code" style="font-size:13px"></i></button>
     <span class="mn-tb-sep"></span>
