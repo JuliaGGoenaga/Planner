@@ -502,6 +502,13 @@ html.dark .wt-today-col{background:rgba(255,255,255,0.05) !important}
 .mn-editor h3{font-size:16px;font-weight:700;margin:4px 0 2px}
 .mn-editor ol{padding-left:20px}.mn-editor ul{padding-left:20px}
 /* read-only note view */
+.nv-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.nv-tabs{display:inline-flex;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:2px}
+.nv-tab{background:none;border:none;cursor:pointer;font-family:inherit;font-size:12px;font-weight:600;color:var(--text3);padding:4px 11px;border-radius:6px;display:inline-flex;align-items:center;gap:4px}
+.nv-tab.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.nv-md{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;max-height:74vh;overflow:auto;margin:0}
+.app-toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(10px);background:var(--text);color:var(--surface);font-size:12px;font-weight:600;padding:8px 14px;border-radius:20px;box-shadow:0 6px 24px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:400}
+.app-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .mn-view{font-size:14px;line-height:1.6;max-height:74vh;overflow-y:auto;word-break:break-word;color:var(--text)}
 .mn-view h2{font-size:19px;font-weight:800;margin:8px 0 3px}
 .mn-view h3{font-size:16px;font-weight:700;margin:6px 0 2px}
@@ -3009,7 +3016,18 @@ function buildM(){
   }
   else if(type==='noteview'){
     const n=D.notes.find(x=>x.id===S.editId);
-    b=n?`<div id="note-view" class="mn-view" onclick="mnToggleCheck(event)">${n.body||'<span style="color:var(--text3)">(nota vacía)</span>'}</div>`:'';
+    b=n?`<div class="nv-bar">
+      <div class="nv-tabs">
+        <button class="nv-tab active" id="nv-tab-view" onclick="noteViewMode('view')"><i class="ti ti-eye" style="font-size:12px"></i> Vista</button>
+        <button class="nv-tab" id="nv-tab-md" onclick="noteViewMode('md')"><i class="ti ti-markdown" style="font-size:12px"></i> Markdown</button>
+      </div>
+      <div style="display:flex;gap:4px">
+        <button class="btn btn-sm" onclick="copyNoteMd(${n.id})" title="Copiar Markdown"><i class="ti ti-copy"></i></button>
+        <button class="btn btn-sm" onclick="downloadNoteMd(${n.id})" title="Descargar .md"><i class="ti ti-download"></i></button>
+      </div>
+    </div>
+    <div id="note-view" class="mn-view" onclick="mnToggleCheck(event)">${n.body||'<span style="color:var(--text3)">(nota vacía)</span>'}</div>
+    <pre id="note-md" class="nv-md" style="display:none"></pre>`:'';
   }
   else if(type==='plan')b=`
     <div class="ff"><label>Nombre del plan</label><input id="m-t" placeholder="Ej. Viaje a París, Sprint de diseño…"/></div>
@@ -3083,6 +3101,7 @@ function buildM(){
     document.getElementById('mtitle').textContent=(n&&n.title)||'Nota';
     const mb=document.querySelector('.mbox');if(mb)mb.style.maxWidth='680px';
     _linkify(document.getElementById('note-view'));
+    const mdEl=document.getElementById('note-md');if(mdEl&&n)mdEl.textContent=noteToMarkdown(n);
   }
   if(type==='todo'&&S.newTodoProj){const mp=document.getElementById('m-proj');if(mp)mp.value=S.newTodoProj;S.newTodoProj=null;}
   if(type==='logdaytask'){const mp=document.getElementById('m-proj');if(mp&&mp.value)filterDayTasks(mp.value);}
@@ -3794,6 +3813,29 @@ function _mnToolbar(){
   </div>`;
 }
 function openNoteView(id){S.mType='noteview';S.editId=id;S.mDay=null;buildM();}
+function noteViewMode(mode){
+  const v=document.getElementById('note-view'),m=document.getElementById('note-md');
+  const tv=document.getElementById('nv-tab-view'),tm=document.getElementById('nv-tab-md');
+  if(!v||!m)return;const md=mode==='md';
+  v.style.display=md?'none':'';m.style.display=md?'':'none';
+  if(tv)tv.classList.toggle('active',!md);if(tm)tm.classList.toggle('active',md);
+}
+function _copyText(text,okMsg){
+  const done=()=>_toast(okMsg||'Copiado');
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done).catch(()=>_copyFallback(text,done));}
+  else _copyFallback(text,done);
+}
+function _copyFallback(text,done){
+  try{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();done&&done();}catch(e){_toast('No se pudo copiar');}
+}
+function copyNoteMd(id){const n=D.notes.find(x=>x.id===id);if(!n)return;_copyText(noteToMarkdown(n),'Markdown copiado');}
+let _toastT=null;
+function _toast(msg){
+  let el=document.getElementById('app-toast');
+  if(!el){el=document.createElement('div');el.id='app-toast';el.className='app-toast';document.body.appendChild(el);}
+  el.textContent=msg;el.classList.add('show');
+  clearTimeout(_toastT);_toastT=setTimeout(()=>el.classList.remove('show'),1800);
+}
 // Make links clickable in the read-only note view: existing <a> open in a new tab, and bare URLs become links
 function _linkify(el){
   if(!el)return;
